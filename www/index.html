@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jellora</title>
+<meta name="claude:search" content="Jellora is a candy-style match-3 puzzle game for phones. Swipe jellies to match them, make special pieces and clear 30 levels. Bright purple and pink design.">
+<script src="fa/all.min.js"></script>
+<style>
+@font-face{font-family:"Lilita One";src:url(fonts/LilitaOne-Regular.ttf)}
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+html,body{height:100%}
+body{background:#2a1459 radial-gradient(circle at 50% 30%,#7a4fd0,#2a1459 75%);color:#fff;font-family:"Lilita One",system-ui,sans-serif;overflow:hidden}
+#app{height:100%;max-width:440px;margin:auto;padding:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;overflow-y:auto}
+h1{font-size:68px;color:#ff5f8f;-webkit-text-stroke:8px #fff;paint-order:stroke fill;text-shadow:0 7px #4a1470}
+h2{font-size:30px}
+button{font:inherit;color:#fff;background:#ff5f8f;border:0;border-bottom:5px solid #a51f5c;border-radius:16px;padding:12px 20px;font-size:19px;cursor:pointer}
+button:active{transform:translateY(2px)}
+.alt{background:#8a63d8;border-color:#4a1470}
+.mascot{width:190px;animation:pop .7s cubic-bezier(.3,1.8,.5,1)}
+@keyframes pop{from{transform:scale(0)}}
+.map{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;width:100%}
+.map button{padding:10px 0;min-height:64px}.map small{display:block;font-size:10px;color:#ffd23f}
+.map button:disabled{opacity:.4}
+.bar{width:100%;display:flex;justify-content:space-between;gap:8px;text-align:center}
+.bar>div{background:#4a1470;border-radius:14px;padding:8px;flex:1}.bar b{display:block;font-size:22px;color:#ffd23f}
+.bar svg.j{width:22px;height:22px;vertical-align:middle}
+#board{position:relative;width:min(100%,58vh);aspect-ratio:1;background:#1d0d40;border-radius:14px;touch-action:none;flex:none}
+.c,.p{position:absolute;width:12.5%;height:12.5%}
+.c{border:1px solid #2a1459}.c.ice{background:#bdefff99;border:2px solid #e6fbff}
+.p{transition:left .18s,top .18s,transform .18s,opacity .18s;padding:3px}
+.p svg.j{width:100%;height:100%;display:block}
+.p.out{transform:scale(1.5);opacity:0}
+.p.sel{transform:scale(1.18)}
+#msg{min-height:40px;font-size:18px;color:#ffd23f;text-align:center}
+.c.hole{visibility:hidden}.c.crate{background:linear-gradient(45deg,#b9783f 43%,#6e4020 44% 56%,#b9783f 57%);border:3px solid #6e4020;border-radius:6px}
+.mascot svg.j{width:100%;height:100%}
+.hint svg.j{animation:wig .6s infinite}@keyframes wig{25%{transform:rotate(-14deg) scale(1.1)}75%{transform:rotate(14deg) scale(1.1)}}
+.fx{position:absolute;width:9px;height:9px;border-radius:50%;pointer-events:none;z-index:3;animation:fly .5s forwards}@keyframes fly{to{transform:translate(var(--x),var(--y)) scale(0)}}
+.pts{position:absolute;pointer-events:none;z-index:4;font-size:22px;text-shadow:0 2px #4a1470;animation:rise .8s forwards}@keyframes rise{to{transform:translateY(-40px);opacity:0}}
+.shake{animation:shk .35s}@keyframes shk{25%{transform:translate(-6px,3px)}50%{transform:translate(5px,-4px)}75%{transform:translate(-3px,-2px)}}
+#modal{position:fixed;inset:0;background:#12062bcc;display:none;align-items:center;justify-content:center;z-index:5}
+#modal>div{background:#5a2fa8;border:5px solid #fff;border-radius:24px;padding:24px;width:min(86%,320px);display:flex;flex-direction:column;gap:12px;text-align:center}
+.stars{font-size:38px;color:#ffd23f}
+</style></head><body>
+<main id="app"></main><div id="modal"><div></div></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal');
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),rnd=n=>Math.random()*n|0;
+let save={open:1,stars:{},mute:false,music:true,ham:3,shf:3,daily:'',seen:{}};
+try{Object.assign(save,JSON.parse(localStorage.jellora||'{}'))}catch(e){}
+const store=()=>{try{localStorage.jellora=JSON.stringify(save)}catch(e){}};
+
+const SHAPES=[
+['M0 45C-70 0-55-55-20-45Q0-40 0-22Q0-40 20-45C55-55 70 0 0 45Z','#ff6b6b'],
+['M0-52L15-17L52-15L23 10L33 48L0 27L-33 48L-23 10L-52-15L-15-17Z','#ffd23f'],
+['M0-50L43-25V25L0 50L-43 25V-25Z','#2ed3c6'],
+['M18-48C-62-55-62 55 18 48C-8 20-8-20 18-48Z','#ff9f43'],
+['M0-20C5-65 65-35 22-6C65 15 25 65 0 22C-25 65-65 15-22-6C-65-35-5-65 0-20Z','#6fdc5a']];
+function jelly(t,s){
+  let body=t<0?SHAPES.map((x,i)=>`<circle r="17" fill="${x[1]}" cx="${Math.cos(i*1.26)*28}" cy="${Math.sin(i*1.26)*28}"/>`).join('')+'<circle r="18" fill="#fff"/>'
+    :`<path d="${SHAPES[t][0]}" fill="${SHAPES[t][1]}" stroke="#fff" stroke-width="7" stroke-linejoin="round"/>`;
+  if(s==='h')body+='<path d="M-42 0H42" stroke="#4a1470" stroke-width="12" stroke-linecap="round"/>';
+  if(s==='v')body+='<path d="M0-42V42" stroke="#4a1470" stroke-width="12" stroke-linecap="round"/>';
+  if(s==='b')body+='<circle r="19" fill="#4a1470" stroke="#fff" stroke-width="6"/>';
+  return `<svg class="j" viewBox="-60 -60 120 120">${body}</svg>`;
+}
+const MASCOT=`<svg class="mascot" viewBox="-220 -290 440 530"><path d="M-200 130C-200-110-120-200 0-200S200-110 200 130C200 195 130 200 0 200S-200 195-200 130Z" fill="#ff5f8f" stroke="#a51f5c" stroke-width="14"/><path d="M-140-40C-125-120-75-155-20-163" fill="none" stroke="#ffc0d4" stroke-width="28" stroke-linecap="round"/><path d="M5-198C0-250 40-285 100-275C95-220 55-195 5-198Z" fill="#4fd18b"/><g fill="#3b0f35"><ellipse cx="-65" cy="25" rx="27" ry="38"/><ellipse cx="65" cy="25" rx="27" ry="38"/><path d="M-45 90Q0 165 45 90Z"/></g></svg>`;
+
+let audio;
+function beep(f,d=.1){if(!save.mute)note(f,d,.12)}
+let tune=0;
+setInterval(()=>{if(audio&&save.music&&!document.hidden)note([523,659,784,659,587,698,880,698][tune++%8],.3,.025)},320);
+document.addEventListener('pointerdown',()=>{try{audio=audio||new AudioContext()}catch(e){}});
+function say(text,ms=1500){const m=$('#msg');if(!m)return;m.textContent=text;clearTimeout(say.t);say.t=setTimeout(()=>m.textContent='',ms)}
+function tip(s){const k=s==='v'?'h':s;if(save.seen[k])return;save.seen[k]=1;store();say({h:'Striped jelly clears a whole line',b:'Bomb jelly blasts the area around it',r:'Rainbow jelly: swap it to clear a color'}[k],4000)}
+function idle(){
+  clearTimeout(idle.t);document.querySelectorAll('.hint').forEach(e=>e.classList.remove('hint'));
+  const g=G;if(!g)return;
+  idle.t=setTimeout(()=>{if(g!==G||g.busy)return;const m=hasMove();if(m)m.forEach(i=>g.b[i].el.classList.add('hint'))},g.n===1&&g.moves===g.max?600:5000);
+}
+function fx(i,cls){const d=document.createElement('div');d.className=cls;d.style.left=(i%8)*12.5+5+'%';d.style.top=(i/8|0)*12.5+5+'%';$('#board').append(d);setTimeout(()=>d.remove(),800);return d}
+function burst(i,color){for(let k=0;k<5;k++){const d=fx(i,'fx');d.style.background=color;d.style.setProperty('--x',rnd(70)-35+'px');d.style.setProperty('--y',rnd(70)-35+'px')}}
+function shake(){const b=$('#board');b.classList.remove('shake');b.offsetHeight;b.classList.add('shake')}
+function note(f,d,v){
+  try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(audio.destination);o.start();o.stop(t+d)}catch(e){}
+}
+function ask(html){modal.firstChild.innerHTML=html;modal.style.display='flex'}
+const close=()=>modal.style.display='none';
+const btn=(act,icon,label,cls='')=>`<button class="${cls}" data-a="${act}"><i class="fa-solid fa-${icon}"></i> ${label}</button>`;
+
+let G=null;
+const MASKS=['0000000000000000','8100000000000081','c3810000000081c3','0000001818000000','0000008181000000'];
+const LEVELS=[[0,'s',2000,25],[0,'c',14,25],[0,'i',8,25],[1,'s',3500,24],[0,'x',6,25],[1,'c',20,24],[2,'i',10,25],[3,'s',4500,24],[1,'x',8,25],[2,'c',24,24],[4,'i',12,25],[0,'s',6000,23],[3,'x',8,25],[1,'c',28,24],[0,'i',16,25],[2,'s',6000,23],[4,'x',8,24],[3,'c',28,23],[1,'i',16,24],[0,'s',8000,22],[2,'x',8,24],[4,'c',30,23],[3,'i',16,24],[1,'s',8000,22],[0,'x',12,24],[2,'c',30,22],[1,'i',20,24],[4,'s',8500,22],[3,'x',12,24],[2,'i',20,24]];
+function intro(){
+  app.innerHTML=MASCOT+'<h1 class="mascot" style="width:auto;animation-delay:.4s;animation-fill-mode:backwards">Jellora</h1><div style="display:flex">'+SHAPES.map((x,i)=>`<div class="mascot" style="width:56px;height:56px;animation-delay:${.7+i*.15}s;animation-fill-mode:backwards">${jelly(i)}</div>`).join('')+'</div>';
+  const done=()=>{clearTimeout(t);app.onclick=null;menu()},t=setTimeout(done,2600);app.onclick=done;
+}
+function menu(){G=null;close();app.innerHTML=MASCOT+'<h1>Jellora</h1>'+btn('map','play','Play')+btn('settings','gear','Settings','alt');
+  if(save.daily!==new Date().toDateString())ask('<h2>Daily gift</h2><p>2 hammers and 2 shuffles</p>'+btn('claim','gift','Claim'))}
+function map(){
+  G=null;close();let h='<h2>Levels</h2><div class="map">';
+  for(let n=1;n<=30;n++)h+=`<button data-a="lv" data-n="${n}" ${n>save.open?'disabled':''}>${n>save.open?'<i class="fa-solid fa-lock"></i>':n}<small>${'★'.repeat(save.stars[n]||0)}</small></button>`;
+  app.innerHTML=h+'</div>'+btn('menu','house','Menu','alt');
+}
+function settings(){ask('<h2>Settings</h2>'+btn('mute',save.mute?'volume-xmark':'volume-high',save.mute?'Sound off':'Sound on')+btn('music','music',save.music?'Music on':'Music off')+btn('help','circle-question','How to play','alt')+btn('privacy','shield-halved','Privacy','alt')+btn('reset','trash','Reset progress','alt')+btn('close','xmark','Close','alt'))}
+
+function makeRuns(){
+  const out=[];
+  for(const dir of ['h','v'])for(let a=0;a<8;a++){
+    const at=b=>dir==='h'?a*8+b:b*8+a;
+    for(let b=0,e;b<8;b=e){
+      const p=G.b[at(b)];e=b+1;
+      if(!p||p.t<0)continue;
+      while(e<8&&G.b[at(e)]&&G.b[at(e)].t===p.t)e++;
+      if(e-b>=3)out.push({dir,cells:Array.from({length:e-b},(_,k)=>at(b+k))});
+    }
+  }
+  return out;
+}
+const swap=(a,b)=>{[G.b[a],G.b[b]]=[G.b[b],G.b[a]]};
+const near=(a,b)=>Math.abs((a%8)-(b%8))+Math.abs((a/8|0)-(b/8|0))===1;
+function hasMove(){
+  for(let i=0;i<64;i++)for(const j of [i+1,i+8]){
+    if(j>63||!near(i,j))continue;
+    const x=G.b[i],y=G.b[j];
+    if(!x||!y)continue;
+    if(x.t<0||y.t<0||(x.s&&y.s))return[i,j];
+    swap(i,j);const ok=makeRuns().length;swap(i,j);
+    if(ok)return[i,j];
+  }
+  return null;
+}
+function place(i){if(!G.b[i])return;const e=G.b[i].el;e.style.left=(i%8)*12.5+'%';e.style.top=(i/8|0)*12.5+'%';e.dataset.i=i}
+function piece(t,from){
+  const el=document.createElement('div');el.className='p';el.innerHTML=jelly(t);
+  if(from!==undefined){el.style.left=from[0]*12.5+'%';el.style.top=from[1]*12.5+'%'}
+  $('#board').append(el);return{t,s:null,el};
+}
+function shuffle(){
+  let tries=0;
+  const l=[...Array(64).keys()].filter(i=>G.b[i]);
+  do{for(let k=l.length-1;k>0;k--)swap(l[k],l[rnd(k+1)])}while((makeRuns().length||!hasMove())&&++tries<300);
+  for(let i=0;i<64;i++)place(i);
+}
+
+function start(n){
+  close();
+  const [shape,type,target,moves]=LEVELS[n-1];
+  G={n,type,target,moves,max:moves,b:Array(64).fill(null),hole:new Set(),ice:new Set(),crate:new Set(),score:0,got:0,kind:rnd(5),hammer:false,busy:false,sel:null};
+  for(let i=0;i<64;i++)if(parseInt(MASKS[shape].substr((i/8|0)*2,2),16)>>(i%8)&1)G.hole.add(i);
+  app.innerHTML=`<div class="bar"><div>Level<b>${n}</b></div><div>Moves<b id="mv"></b></div><div><span id="gl"></span><b id="gv"></b></div></div><div class="bar"><div>Score<b id="sc"></b></div></div><div id="board"></div><div id="msg"></div><div class="bar">${btn('hammer','hammer','<span id="hm"></span>','alt')}${btn('shuffle','shuffle','<span id="sh"></span>','alt')}${btn('pause','pause','','alt')}</div>`;
+  const board=$('#board');
+  for(let i=0;i<64;i++){const c=document.createElement('div');c.className='c';c.id='c'+i;c.style.left=(i%8)*12.5+'%';c.style.top=(i/8|0)*12.5+'%';board.append(c)}
+  const free=[...Array(64).keys()].filter(i=>!G.hole.has(i)),dist=i=>Math.hypot(i%8-3.5,(i/8|0)-4);
+  G.hole.forEach(i=>$('#c'+i).classList.add('hole'));
+  const mark=(set,cls,list)=>list.slice(0,target).forEach(i=>{set.add(i);$('#c'+i).classList.add(cls)});
+  if(type==='i')mark(G.ice,'ice',[...free].sort((a,b)=>dist(a)-dist(b)));
+  if(type==='x')mark(G.crate,'crate',[...free].sort((a,b)=>(b/8|0)-(a/8|0)||dist(a)-dist(b)));
+  for(const i of free){
+    if(G.crate.has(i))continue;
+    let t;
+    do{t=rnd(5)}while((i%8>1&&G.b[i-1]?.t===t&&G.b[i-2]?.t===t)||(i>15&&G.b[i-8]?.t===t&&G.b[i-16]?.t===t));
+    G.b[i]=piece(t);place(i);
+  }
+  if(!hasMove())shuffle();
+  let down=null,sx,sy;
+  board.onpointerdown=e=>{
+    const el=e.target.closest('.p');if(!el||G.busy)return;idle();
+    const i=+el.dataset.i;sx=e.clientX;sy=e.clientY;
+    if(G.hammer){G.hammer=false;save.ham--;store();hit(i);return}
+    if(G.sel!==null&&near(G.sel,i)){const a=G.sel;unsel();move(a,i);return}
+    unsel();down=G.sel=i;el.classList.add('sel');
+    board.setPointerCapture(e.pointerId);
+  };
+  board.onpointermove=e=>{
+    if(down===null)return;
+    const dx=e.clientX-sx,dy=e.clientY-sy;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<18)return;
+    const a=down,b=a+(Math.abs(dx)>Math.abs(dy)?Math.sign(dx):8*Math.sign(dy));
+    down=null;unsel();
+    if(b>=0&&b<64&&near(a,b))move(a,b);
+  };
+  board.onpointerup=board.onpointercancel=()=>down=null;
+  hud();idle();
+  if(n===1)say('Swipe the wiggling jellies to match 3',6000);
+  if(type==='x')say('Match next to a crate to break it',4000);
+}
+function unsel(){if(G.sel!==null)G.b[G.sel]?.el.classList.remove('sel');G.sel=null}
+function progress(){return G.type==='s'?G.score:G.type==='c'?G.got:G.target-(G.type==='i'?G.ice:G.crate).size}
+function hud(){
+  $('#mv').textContent=G.moves;$('#sc').textContent=G.score;
+  $('#gl').innerHTML={s:'Score',c:'Collect '+jelly(G.kind),i:'Break ice',x:'Break crates'}[G.type];
+  $('#gv').textContent=Math.min(progress(),G.target)+'/'+G.target;
+  $('#hm').textContent=save.ham;$('#sh').textContent=save.shf;
+}
+
+async function move(a,b){
+  const g=G;if(g.busy||!g.moves||!g.b[a]||!g.b[b])return;g.busy=true;idle();
+  swap(a,b);place(a);place(b);beep(300);await wait(200);if(g!==G)return;
+  const x=g.b[a],y=g.b[b];
+  if(x.t<0||y.t<0){
+    g.moves--;
+    const r=x.t<0?x:y,o=r===x?y:x,set=new Set();
+    g.b.forEach((p,i)=>{if(p&&(p===r||o.t<0||p.t===o.t))set.add(i)});
+    r.s=null;await clear(set,[],2);
+  }else if(x.s&&y.s){g.moves--;await clear(new Set([a,b]),[],2)}
+  else if(makeRuns().length)g.moves--;
+  else{swap(a,b);place(a);place(b);beep(150);await wait(200);g.busy=false;return}
+  await settle(g,[a,b]);
+}
+async function hit(i){const g=G;g.busy=true;await clear(new Set([i]),[],1);await settle(g,[])}
+
+async function settle(g,moved){
+  let combo=0,runs;
+  while(g===G&&(runs=makeRuns()).length){
+    combo++;
+    const set=new Set(),make=[],used=new Set();
+    runs.forEach(r=>r.cells.forEach(i=>set.add(i)));
+    for(const h of runs.filter(r=>r.dir==='h'))for(const v of runs.filter(r=>r.dir==='v')){
+      const i=h.cells.find(c=>v.cells.includes(c));
+      if(i!==undefined&&!used.has(h)&&!used.has(v)){make.push([i,'b']);used.add(h).add(v)}
+    }
+    for(const r of runs){
+      if(r.cells.length<4)continue;
+      const i=r.cells.find(c=>moved.includes(c))??r.cells[1];
+      if(r.cells.length>4)make.push([i,'r']);
+      else if(!used.has(r))make.push([i,r.dir==='h'?'v':'h']);
+    }
+    if(combo>1)say(['Sweet!','Juicy!','Jellorious!'][Math.min(combo-2,2)]);
+    make.forEach(m=>tip(m[1]));
+    await clear(set,make,combo);moved=[];
+  }
+  if(g!==G)return;
+  if(progress()>=g.target){g.over=true;return win()}
+  if((g.over=g.moves<=0))return ask('<h2>Out of moves</h2>'+btn('retry','rotate-right','Try again')+btn('map','house','Levels','alt'));
+  if(!hasMove())shuffle();
+  g.busy=false;idle();
+}
+
+async function clear(set,make,combo){
+  const g=G;
+  for(const i of set){
+    const p=g.b[i],r=i/8|0,c=i%8;
+    if(!p)continue;
+    if(p.s==='h')for(let k=0;k<8;k++)set.add(r*8+k);
+    if(p.s==='v')for(let k=0;k<8;k++)set.add(k*8+c);
+    if(p.s==='b')for(let y=r-1;y<=r+1;y++)for(let x=c-1;x<=c+1;x++)if(x>=0&&x<8&&y>=0&&y<8)set.add(y*8+x);
+    if(p.t<0&&p.s==='r'){const t=rnd(5);g.b.forEach((q,j)=>{if(q&&q.t===t)set.add(j)})}
+  }
+  beep(420+combo*90,.18);
+  const keep=new Map(make),hits=[...set].filter(i=>g.b[i]);
+  if(hits.some(i=>g.b[i].s))shake();
+  for(const i of set)for(const j of [i-8,i-1,i,i+1,i+8])if(j>=0&&j<64&&(j===i||near(i,j))&&g.crate.delete(j)){$('#c'+j).classList.remove('crate');burst(j,'#b9783f')}
+  if(hits.length)fx(hits[0],'pts').textContent='+'+60*combo*hits.length;
+  for(const i of hits){
+    const p=g.b[i];
+    burst(i,p.t<0?'#fff':SHAPES[p.t][1]);
+    g.score+=60*combo;
+    if(p.t===g.kind)g.got++;
+    if(g.ice.delete(i))$('#c'+i).classList.remove('ice');
+    const s=keep.get(i);
+    if(s){p.s=s;if(s==='r')p.t=-1;p.el.innerHTML=jelly(p.t,s)}
+    else{p.el.classList.add('out');setTimeout(()=>p.el.remove(),200);g.b[i]=null}
+  }
+  hud();await wait(210);if(g!==G)return;
+  for(let c=0;c<8;c++){
+    const cells=[7,6,5,4,3,2,1,0].map(r=>r*8+c).filter(i=>!g.hole.has(i)&&!g.crate.has(i));
+    const ps=cells.map(i=>g.b[i]).filter(Boolean);
+    cells.forEach(i=>g.b[i]=null);
+    cells.forEach((i,k)=>g.b[i]=ps[k]||piece(rnd(5),[c,ps.length-k-1]));
+  }
+  $('#board').offsetHeight;
+  for(let i=0;i<64;i++)place(i);
+  await wait(220);
+}
+function win(){
+  const left=G.moves/G.max,s=left>=.35?3:left>=.15?2:1,n=G.n;
+  save.stars[n]=Math.max(s,save.stars[n]||0);save.open=Math.max(save.open,Math.min(n+1,30));store();
+  [520,660,880].forEach((f,i)=>setTimeout(()=>beep(f,.25),i*130));
+  ask(`<h2>Level ${n} clear</h2><div class="stars">${'★'.repeat(s)}${'☆'.repeat(3-s)}</div>`+(n<30?btn('next','forward','Next level'):'')+btn('map','house','Levels','alt'));
+}
+
+let level=1;
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-a]');if(!el)return;
+  const a=el.dataset.a;beep(500,.06);
+  if(a==='menu')menu();
+  if(a==='map')map();
+  if(a==='settings')settings();
+  if(a==='close')close();
+  if(a==='mute'){save.mute=!save.mute;store();settings()}
+  if(a==='reset')ask('<h2>Erase all progress?</h2>'+btn('erase','trash','Erase')+btn('close','xmark','Keep it','alt'));
+  if(a==='erase'){save.open=1;save.stars={};store();menu()}
+  if(a==='lv'){level=+el.dataset.n;start(level)}
+  if(a==='retry')start(level);
+  if(a==='next')start(++level);
+  if(a==='pause')ask('<h2>Paused</h2>'+btn('close','play','Resume')+btn('retry','rotate-right','Restart','alt')+btn('settings','gear','Settings','alt')+btn('map','house','Quit','alt'));
+  if(a==='hammer'&&save.ham&&!G.busy){unsel();G.hammer=!G.hammer;say(G.hammer?'Tap a jelly to smash':'',4000)}
+  if(a==='shuffle'&&save.shf&&!G.busy){unsel();idle();save.shf--;store();shuffle();hud()}
+  if(a==='claim'){save.daily=new Date().toDateString();save.ham+=2;save.shf+=2;store();close()}
+  if(a==='music'){save.music=!save.music;store();settings()}
+  if(a==='help')ask('<h2>How to play</h2><p>Swipe to line up 3 or more. Match 4 for a striped jelly, an L or T for a bomb, 5 for a rainbow. Finish the goal before moves run out.</p>'+btn('close','check','Got it'));
+  if(a==='privacy')ask('<h2>Privacy</h2><p>Progress and settings stay on this device. No accounts, ads or purchases. The game runs fully offline.</p>'+btn('close','check','Close'));
+});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){audio?.resume();return}
+  audio?.suspend();
+  if(G&&!G.over&&modal.style.display!=='flex')$('[data-a=pause]')?.click();
+});
+window.Capacitor?.Plugins?.App?.addListener('backButton',()=>{
+  if(G?.over)map();else if(modal.style.display==='flex')close();else if(G)$('[data-a=pause]').click();else if($('.map'))menu();else window.Capacitor.Plugins.App.exitApp();
+});
+intro();
+</script></body></html>
